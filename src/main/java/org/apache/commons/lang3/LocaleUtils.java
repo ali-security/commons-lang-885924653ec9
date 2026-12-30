@@ -52,11 +52,11 @@ public class LocaleUtils {
     }
 
     /** Concurrent map of language locales by country. */
-    private static final ConcurrentMap<String, List<Locale>> cLanguagesByCountry =
+    private static final ConcurrentMap<String, List<Locale>> ccToLocalesMap =
         new ConcurrentHashMap<>();
 
     /** Concurrent map of country locales by language. */
-    private static final ConcurrentMap<String, List<Locale>> cCountriesByLanguage =
+    private static final ConcurrentMap<String, List<Locale>> lcToLocalesMap =
         new ConcurrentHashMap<>();
 
     /**
@@ -98,7 +98,13 @@ public class LocaleUtils {
         if (languageCode == null) {
             return Collections.emptyList();
         }
-        List<Locale> countries = cCountriesByLanguage.get(languageCode);
+        // Only syntactically valid ISO 639 codes can match an available locale's language; anything
+        // else is answered without touching the cache so that arbitrary caller strings are never
+        // retained for the lifetime of the class loader.
+        if (!languageCode.isEmpty() && !isISO639LanguageCode(languageCode)) {
+            return Collections.emptyList();
+        }
+        List<Locale> countries = lcToLocalesMap.get(languageCode);
         if (countries == null) {
             countries = new ArrayList<>();
             final List<Locale> locales = availableLocaleList();
@@ -110,10 +116,19 @@ public class LocaleUtils {
                 }
             }
             countries = Collections.unmodifiableList(countries);
-            cCountriesByLanguage.putIfAbsent(languageCode, countries);
-            countries = cCountriesByLanguage.get(languageCode);
+            lcToLocalesMap.putIfAbsent(languageCode, countries);
+            countries = lcToLocalesMap.get(languageCode);
         }
         return countries;
+    }
+
+    /**
+     * Gets the cache of country locales by language.
+     *
+     * @return the cache of country locales by language.
+     */
+    static ConcurrentMap<String, List<Locale>> getLcToLocalesMap() {
+        return lcToLocalesMap;
     }
 
     /**
@@ -133,7 +148,7 @@ public class LocaleUtils {
      * @return true, is the given String is a ISO 3166 compliant country code.
      */
     private static boolean isISO3166CountryCode(final String str) {
-        return StringUtils.isAllUpperCase(str) && str.length() == 2;
+        return str.length() == 2 && str.chars().allMatch(ch -> CharUtils.isAsciiAlphaUpper((char) ch));
     }
 
     /**
@@ -143,7 +158,7 @@ public class LocaleUtils {
      * @return true, if the given String is a ISO 639 compliant language code.
      */
     private static boolean isISO639LanguageCode(final String str) {
-        return StringUtils.isAllLowerCase(str) && (str.length() == 2 || str.length() == 3);
+        return (str.length() == 2 || str.length() == 3) && str.chars().allMatch(ch -> CharUtils.isAsciiAlphaLower((char) ch));
     }
 
     /**
@@ -153,7 +168,7 @@ public class LocaleUtils {
      * @return true, is the given String is a UN M.49 numeric area code.
      */
     private static boolean isNumericAreaCode(final String str) {
-        return StringUtils.isNumeric(str) && str.length() == 3;
+        return str.length() == 3 && str.chars().allMatch(ch -> CharUtils.isAsciiNumeric((char) ch));
     }
 
     /**
@@ -169,7 +184,13 @@ public class LocaleUtils {
         if (countryCode == null) {
             return Collections.emptyList();
         }
-        List<Locale> langs = cLanguagesByCountry.get(countryCode);
+        // Only syntactically valid ISO 3166 alpha-2 / UN M.49 numeric codes can match an available
+        // locale's country; anything else is answered without touching the cache so that arbitrary
+        // caller strings are never retained for the lifetime of the JVM.
+        if (!countryCode.isEmpty() && !isISO3166CountryCode(countryCode) && !isNumericAreaCode(countryCode)) {
+            return Collections.emptyList();
+        }
+        List<Locale> langs = ccToLocalesMap.get(countryCode);
         if (langs == null) {
             langs = new ArrayList<>();
             final List<Locale> locales = availableLocaleList();
@@ -180,8 +201,8 @@ public class LocaleUtils {
                 }
             }
             langs = Collections.unmodifiableList(langs);
-            cLanguagesByCountry.putIfAbsent(countryCode, langs);
-            langs = cLanguagesByCountry.get(countryCode);
+            ccToLocalesMap.putIfAbsent(countryCode, langs);
+            langs = ccToLocalesMap.get(countryCode);
         }
         return langs;
     }
@@ -330,7 +351,7 @@ public class LocaleUtils {
             }
             final char ch1 = str.charAt(1);
             final char ch2 = str.charAt(2);
-            if (!Character.isUpperCase(ch1) || !Character.isUpperCase(ch2)) {
+            if (!CharUtils.isAsciiAlphaUpper(ch1) || !CharUtils.isAsciiAlphaUpper(ch2)) {
                 throw new IllegalArgumentException("Invalid locale format: " + str);
             }
             if (len == 3) {

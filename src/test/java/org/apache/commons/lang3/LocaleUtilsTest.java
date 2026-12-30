@@ -33,12 +33,15 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
+import org.apache.commons.lang3.reflect.FieldUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Unit tests for {@link LocaleUtils}.
@@ -197,6 +200,21 @@ public class LocaleUtilsTest  {
                 IllegalArgumentException.class,
                 () -> LocaleUtils.toLocale("us_E3"),
                 "Should fail second part not uppercase");
+    }
+
+    /**
+     * Tests that language, country and area codes are restricted to ASCII, as {@link Locale} defines them.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // FULLWIDTH LATIN SMALL LETTER E and N
+            "ｅｎ", "éé", "éé_GB",
+            // FULLWIDTH LATIN CAPITAL LETTER G and B
+            "en_ＧＢ", "en_ÉÉ", "en_ÉÉ_POSIX", "_ÉÉ", "_ÉÉ_POSIX",
+            // ARABIC-INDIC DIGIT ONE, TWO and THREE
+            "en_١٢٣" })
+    public void testToLocaleNonAsciiCodes(final String localeString) {
+        assertThrows(IllegalArgumentException.class, () -> LocaleUtils.toLocale(localeString), "Should fail code not ASCII: " + localeString);
     }
 
     /**
@@ -474,6 +492,46 @@ public class LocaleUtilsTest  {
         assertCountriesByLanguage("de", new String[]{"DE", "CH", "AT", "LU"});
         assertCountriesByLanguage("zz", new String[0]);
         assertCountriesByLanguage("it", new String[]{"IT", "CH"});
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"x", "abcd", "EN", "e1", "en-US", " "})
+    public void testCountriesByLanguageDoesNotCacheInvalidLanguageCode(final String languageCode) {
+        assertFalse(LocaleUtils.getLcToLocalesMap().containsKey(languageCode));
+        final int cacheSize = LocaleUtils.getLcToLocalesMap().size();
+        assertTrue(LocaleUtils.countriesByLanguage(languageCode).isEmpty());
+        assertEquals(cacheSize, LocaleUtils.getLcToLocalesMap().size());
+        assertFalse(LocaleUtils.getLcToLocalesMap().containsKey(languageCode));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // FULLWIDTH LATIN SMALL LETTER E and N
+            "ｅｎ", "éé",
+            // ARABIC-INDIC DIGIT ONE and TWO
+            "١٢" })
+    public void testCountriesByLanguageDoesNotCacheNonAsciiLanguageCode(final String languageCode) {
+        assertFalse(LocaleUtils.getLcToLocalesMap().containsKey(languageCode));
+        final int cacheSize = LocaleUtils.getLcToLocalesMap().size();
+        assertTrue(LocaleUtils.countriesByLanguage(languageCode).isEmpty());
+        assertEquals(cacheSize, LocaleUtils.getLcToLocalesMap().size());
+        assertFalse(LocaleUtils.getLcToLocalesMap().containsKey(languageCode));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"x", "abcd", "gb", "G1", "1234", "en-US", " ",
+            // FULLWIDTH LATIN CAPITAL LETTER G and B
+            "ＧＢ", "ÉÉ",
+            // ARABIC-INDIC DIGIT ONE, TWO and THREE
+            "١٢٣" })
+    public void testLanguagesByCountryDoesNotCacheInvalidCountryCode(final String countryCode) throws IllegalAccessException {
+        @SuppressWarnings("unchecked")
+        final Map<String, List<Locale>> cache = (Map<String, List<Locale>>) FieldUtils.readDeclaredStaticField(LocaleUtils.class, "ccToLocalesMap", true);
+        assertFalse(cache.containsKey(countryCode));
+        final int cacheSize = cache.size();
+        assertTrue(LocaleUtils.languagesByCountry(countryCode).isEmpty());
+        assertEquals(cacheSize, cache.size());
+        assertFalse(cache.containsKey(countryCode));
     }
 
     /**
